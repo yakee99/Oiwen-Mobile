@@ -256,14 +256,21 @@ var ThoughtPoolContextRetriever = class {
     this.root = root;
   }
   async findRelevant(input) {
+    const explicitPaths = extractExplicitPaths(input, this.root);
+    if (explicitPaths.length > 0) {
+      return this.readContexts(explicitPaths);
+    }
     const indexPath = `${this.root}/index.md`;
     if (!await this.vault.exists(indexPath)) return [];
     const terms = searchTerms(input);
     if (terms.length === 0) return [];
     const index = await this.vault.read(indexPath);
     const candidates = extractIndexedPaths(index).filter((path) => path.startsWith(`${this.root}/`)).filter((path) => score(path, terms) > 0).sort((left, right) => score(right, terms) - score(left, terms)).slice(0, MAX_CONTEXT_CARDS);
+    return this.readContexts(candidates);
+  }
+  async readContexts(paths) {
     const contexts = [];
-    for (const path of candidates) {
+    for (const path of paths.slice(0, MAX_CONTEXT_CARDS)) {
       if (!await this.vault.exists(path)) continue;
       const content = await this.vault.read(path);
       contexts.push({ path, excerpt: content.slice(0, MAX_EXCERPT_LENGTH) });
@@ -273,6 +280,11 @@ var ThoughtPoolContextRetriever = class {
 };
 function extractIndexedPaths(index) {
   return Array.from(index.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)).map((match) => match[1].trim()).filter((path, index2, paths) => path && paths.indexOf(path) === index2);
+}
+function extractExplicitPaths(input, root) {
+  const escapedRoot = root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pathPattern = new RegExp(`(?:\\[\\[)?(${escapedRoot}/[^\\]\\s|]+\\.md)(?:\\|[^\\]]+)?(?:\\]\\])?`, "g");
+  return Array.from(input.matchAll(pathPattern)).map((match) => match[1]).filter((path, index, paths) => paths.indexOf(path) === index).slice(0, MAX_CONTEXT_CARDS);
 }
 function searchTerms(input) {
   var _a, _b;
@@ -357,6 +369,9 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
     const addButton = header.createEl("button", { text: "+", cls: "oiwen-mobile-icon-button" });
     addButton.setAttribute("aria-label", "\u65B0\u5EFA\u5BF9\u8BDD");
     addButton.addEventListener("click", () => void this.createConversation());
+    const deleteButton = header.createEl("button", { text: "\xD7", cls: "oiwen-mobile-icon-button oiwen-mobile-delete-button" });
+    deleteButton.setAttribute("aria-label", "\u5220\u9664\u5F53\u524D\u5BF9\u8BDD");
+    deleteButton.addEventListener("click", () => void this.deleteConversation(conversation));
     const modeBar = root.createDiv({ cls: "oiwen-mobile-mode-bar" });
     for (const [mode, label] of [["light", "\u8F7B\u56DE\u5E94"], ["deep", "\u6DF1\u804A"]]) {
       const button = modeBar.createEl("button", { text: label });
@@ -414,6 +429,12 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
     this.activeConversationId = conversation.id;
     this.render();
     (_a = this.inputEl) == null ? void 0 : _a.focus();
+  }
+  async deleteConversation(conversation) {
+    if (!window.confirm(`\u5220\u9664\u201C${conversation.title}\u201D\u53CA\u5176\u4E2D\u7684\u5BF9\u8BDD\u8BB0\u5F55\uFF1F\u6B64\u64CD\u4F5C\u4E0D\u4F1A\u5220\u9664\u5DF2\u5F52\u6863\u7684 Thought Card\u3002`)) return;
+    const nextConversation = await this.plugin.deleteConversation(conversation.id);
+    this.activeConversationId = nextConversation.id;
+    this.render();
   }
   async sendMessage(conversation) {
     var _a, _b;
@@ -506,6 +527,17 @@ var MobileOiwenPlugin = class extends import_obsidian2.Plugin {
     this.conversations.unshift(conversation);
     await this.saveMobileState();
     return conversation;
+  }
+  async deleteConversation(id) {
+    var _a;
+    const index = this.conversations.findIndex((conversation) => conversation.id === id);
+    if (index === -1) return (_a = this.conversations[0]) != null ? _a : await this.createConversation();
+    this.conversations.splice(index, 1);
+    if (this.conversations.length === 0) {
+      this.conversations.push(createMobileConversation());
+    }
+    await this.saveMobileState();
+    return this.conversations[Math.min(index, this.conversations.length - 1)];
   }
   async saveMobileState() {
     await this.saveData({ ...this.settings, conversations: this.conversations });

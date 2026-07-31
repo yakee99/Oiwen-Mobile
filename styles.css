@@ -4660,6 +4660,7 @@ code .claudian-file-link:hover {
     12px
     max(12px, env(safe-area-inset-bottom));
   gap: 12px;
+  overflow: hidden;
 }
 
 .oiwen-mobile-header,
@@ -4696,9 +4697,14 @@ code .claudian-file-link:hover {
   font-size: 24px;
 }
 
+.oiwen-mobile-delete-button {
+  color: var(--text-error);
+}
+
 .oiwen-mobile-messages {
   display: flex;
   flex: 1;
+  min-height: 0;
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
@@ -4745,6 +4751,14 @@ code .claudian-file-link:hover {
 
 .oiwen-mobile-composer {
   align-items: stretch;
+  flex: 0 0 auto;
+}
+
+/* iOS browser chrome is not included in safe-area-inset-bottom. */
+@supports (-webkit-touch-callout: none) {
+  .oiwen-mobile-workspace {
+    padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 72px));
+  }
 }
 
 .oiwen-mobile-composer textarea {
