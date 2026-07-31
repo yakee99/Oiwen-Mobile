@@ -1,0 +1,10 @@
+{
+  "id": "oiwen",
+  "name": "Oiwen",
+  "version": "2.0.19-mobile.1",
+  "minAppVersion": "1.7.2",
+  "description": "Oiwen mobile New Thought workspace.",
+  "author": "Yishen Tu",
+  "authorUrl": "https://github.com/YishenTu",
+  "isDesktopOnly": false
+}
