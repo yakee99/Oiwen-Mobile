@@ -278,6 +278,7 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
     this.activeConversationId = null;
     this.inputEl = null;
     this.busy = false;
+    this.mode = "light";
   }
   getViewType() {
     return MOBILE_OIWEN_VIEW_TYPE;
@@ -316,6 +317,15 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
     const addButton = header.createEl("button", { text: "+", cls: "oiwen-mobile-icon-button" });
     addButton.setAttribute("aria-label", "\u65B0\u5EFA\u5BF9\u8BDD");
     addButton.addEventListener("click", () => void this.createConversation());
+    const modeBar = root.createDiv({ cls: "oiwen-mobile-mode-bar" });
+    for (const [mode, label] of [["light", "\u8F7B\u56DE\u5E94"], ["deep", "\u6DF1\u804A"]]) {
+      const button = modeBar.createEl("button", { text: label });
+      button.toggleClass("is-active", this.mode === mode);
+      button.addEventListener("click", () => {
+        this.mode = mode;
+        this.render();
+      });
+    }
     const messages = root.createDiv({ cls: "oiwen-mobile-messages" });
     if (conversation.messages.length === 0) {
       messages.createDiv({
@@ -328,6 +338,12 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
       bubble.createDiv({ cls: "oiwen-mobile-message-content", text: message.content });
       if (message.keyQuestion) {
         bubble.createDiv({ cls: "oiwen-mobile-key-question", text: `\u5173\u952E\u95EE\u9898\uFF1A${message.keyQuestion}` });
+      }
+      if (message.recommendation === "deepen") {
+        bubble.createDiv({
+          cls: "oiwen-mobile-recommendation",
+          text: "\u5EFA\u8BAE\uFF1A\u7EE7\u7EED\u6DF1\u804A\uFF1B\u5F62\u6210\u660E\u786E\u65B9\u5411\u540E\u518D\u7531\u4F60\u786E\u8BA4\u662F\u5426\u6574\u7406\u4E3A Wayfinder\u3002"
+        });
       }
       if (message.draft) {
         const details = bubble.createEl("details", { cls: "oiwen-mobile-draft" });
@@ -367,7 +383,7 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
     try {
       const response = await this.plugin.getGateway().respond({
         input,
-        mode: "light",
+        mode: this.mode,
         history: conversationHistory(conversation)
       });
       addMessage(conversation, { role: "user", content: input });
@@ -375,6 +391,7 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
         role: "assistant",
         content: response.reflection,
         keyQuestion: response.keyQuestion,
+        recommendation: response.recommendation,
         draft: response.draft
       });
       conversation.lastInput = input;
