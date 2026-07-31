@@ -201,7 +201,7 @@ var ThoughtPoolGatewayClient = class {
     this.deviceToken = deviceToken;
   }
   async respond(request) {
-    var _a;
+    var _a, _b;
     const response = await this.fetcher(`${this.baseUrl.replace(/\/$/, "")}/v1/mobile/thought-pool/respond`, {
       method: "POST",
       headers: {
@@ -211,7 +211,8 @@ var ThoughtPoolGatewayClient = class {
       body: JSON.stringify({
         input: request.input,
         mode: request.mode,
-        note_context: (_a = request.noteContext) != null ? _a : []
+        note_context: (_a = request.noteContext) != null ? _a : [],
+        history: (_b = request.history) != null ? _b : []
       })
     });
     if (!response.ok) {
@@ -245,64 +246,162 @@ function isStatus(value) {
   return value === "seed" || value === "incubating" || value === "validating" || value === "strategic-candidate" || value === "routed" || value === "dormant";
 }
 
-// src/features/thought-pool/ThoughtPoolModal.ts
+// src/mobile/MobileConversationStore.ts
+function createMobileConversation(now = Date.now()) {
+  return {
+    id: `mobile-thought-${now}-${Math.random().toString(36).slice(2, 8)}`,
+    title: "\u65B0\u601D\u8003",
+    createdAt: now,
+    updatedAt: now,
+    messages: []
+  };
+}
+function conversationHistory(conversation) {
+  return conversation.messages.slice(-12).map(({ role, content }) => ({ role, content }));
+}
+function addMessage(conversation, message, now = Date.now()) {
+  conversation.messages.push({
+    ...message,
+    id: `mobile-message-${now}-${Math.random().toString(36).slice(2, 8)}`,
+    createdAt: now
+  });
+  conversation.updatedAt = now;
+}
+
+// src/mobile/MobileOiwenView.ts
 var import_obsidian = require("obsidian");
-var ThoughtPoolModal = class extends import_obsidian.Modal {
-  constructor(app, workflow) {
-    super(app);
-    this.workflow = workflow;
-    this.input = null;
-    this.outputEl = null;
-    this.saveRawButton = null;
-    this.confirmButton = null;
+var MOBILE_OIWEN_VIEW_TYPE = "oiwen-mobile-thought-pool";
+var MobileOiwenView = class extends import_obsidian.ItemView {
+  constructor(leaf, plugin) {
+    super(leaf);
+    this.plugin = plugin;
+    this.activeConversationId = null;
+    this.inputEl = null;
     this.busy = false;
   }
-  onOpen() {
-    this.setTitle("\u65B0\u601D\u8003");
-    this.modalEl.addClass("oiwen-thought-pool-modal");
-    const inputSection = this.contentEl.createDiv({ cls: "oiwen-thought-pool-section" });
-    inputSection.createEl("label", { text: "\u6B64\u523B\u60F3\u6CD5" });
-    this.input = inputSection.createEl("textarea");
-    this.input.rows = 6;
-    this.input.placeholder = "\u5148\u8BB0\u4E0B\u4E00\u4E2A\u5C1A\u672A\u6210\u719F\u7684\u5FF5\u5934\u2026\u2026";
-    const actions = this.contentEl.createDiv({ cls: "oiwen-thought-pool-actions" });
-    const reflectButton = actions.createEl("button", { text: "\u8F7B\u56DE\u5E94", cls: "mod-cta" });
-    reflectButton.addEventListener("click", () => void this.reflect());
-    this.saveRawButton = actions.createEl("button", { text: "\u4FDD\u5B58\u539F\u6587" });
-    this.saveRawButton.addEventListener("click", () => void this.saveRawInput());
-    this.confirmButton = actions.createEl("button", { text: "\u786E\u8BA4\u5F52\u6863" });
-    this.confirmButton.disabled = true;
-    this.confirmButton.addEventListener("click", () => void this.confirmArchive());
-    this.outputEl = this.contentEl.createDiv({ cls: "oiwen-thought-pool-output" });
-    this.outputEl.setText("\u56DE\u5E94\u548C Thought Card \u8349\u7A3F\u53EA\u4F1A\u6682\u5B58\u4E8E\u6B64\uFF1B\u786E\u8BA4\u5F52\u6863\u524D\u4E0D\u4F1A\u521B\u5EFA\u5361\u7247\u3002");
+  getViewType() {
+    return MOBILE_OIWEN_VIEW_TYPE;
   }
-  onClose() {
-    this.contentEl.empty();
+  getDisplayText() {
+    return "iWen";
   }
-  async reflect() {
+  getIcon() {
+    return "bot";
+  }
+  async onOpen() {
     var _a, _b;
-    const input = (_b = (_a = this.input) == null ? void 0 : _a.value) != null ? _b : "";
-    await this.run(async () => {
-      var _a2, _b2, _c, _d;
-      const response = await this.workflow.reflect({ input, mode: "light" });
-      (_a2 = this.outputEl) == null ? void 0 : _a2.empty();
-      (_b2 = this.outputEl) == null ? void 0 : _b2.createEl("p", { text: response.reflection });
-      (_c = this.outputEl) == null ? void 0 : _c.createEl("p", { text: `\u5173\u952E\u95EE\u9898\uFF1A${response.keyQuestion}` });
-      (_d = this.outputEl) == null ? void 0 : _d.createEl("pre", { text: response.draft.contentMarkdown });
-      if (this.confirmButton) this.confirmButton.disabled = false;
-    });
+    if (this.plugin.getConversations().length === 0) {
+      await this.plugin.createConversation();
+    }
+    this.activeConversationId = (_b = (_a = this.plugin.getConversations()[0]) == null ? void 0 : _a.id) != null ? _b : null;
+    this.render();
   }
-  async saveRawInput() {
+  render() {
+    this.containerEl.empty();
+    const root = this.containerEl.createDiv({ cls: "oiwen-mobile-workspace" });
+    const conversation = this.activeConversation();
+    if (!conversation) return;
+    const header = root.createDiv({ cls: "oiwen-mobile-header" });
+    header.createSpan({ text: "iWen", cls: "oiwen-mobile-brand" });
+    const selector = header.createEl("select", { cls: "oiwen-mobile-conversation-selector" });
+    for (const item of this.plugin.getConversations()) {
+      const option = selector.createEl("option", { text: item.title });
+      option.value = item.id;
+      option.selected = item.id === conversation.id;
+    }
+    selector.addEventListener("change", () => {
+      this.activeConversationId = selector.value;
+      this.render();
+    });
+    const addButton = header.createEl("button", { text: "+", cls: "oiwen-mobile-icon-button" });
+    addButton.setAttribute("aria-label", "\u65B0\u5EFA\u5BF9\u8BDD");
+    addButton.addEventListener("click", () => void this.createConversation());
+    const messages = root.createDiv({ cls: "oiwen-mobile-messages" });
+    if (conversation.messages.length === 0) {
+      messages.createDiv({
+        cls: "oiwen-mobile-empty-state",
+        text: "\u8BB0\u4E0B\u4E00\u6761\u5C1A\u672A\u6210\u719F\u7684\u60F3\u6CD5\uFF0C\u5148\u804A\u804A\uFF0C\u518D\u51B3\u5B9A\u662F\u5426\u5F52\u6863\u3002"
+      });
+    }
+    for (const message of conversation.messages) {
+      const bubble = messages.createDiv({ cls: `oiwen-mobile-message oiwen-mobile-message-${message.role}` });
+      bubble.createDiv({ cls: "oiwen-mobile-message-content", text: message.content });
+      if (message.keyQuestion) {
+        bubble.createDiv({ cls: "oiwen-mobile-key-question", text: `\u5173\u952E\u95EE\u9898\uFF1A${message.keyQuestion}` });
+      }
+      if (message.draft) {
+        const details = bubble.createEl("details", { cls: "oiwen-mobile-draft" });
+        details.createEl("summary", { text: "\u67E5\u770B Thought Card \u8349\u7A3F" });
+        details.createEl("pre", { text: message.draft.contentMarkdown });
+      }
+    }
+    const actions = root.createDiv({ cls: "oiwen-mobile-actions" });
+    const saveRaw = actions.createEl("button", { text: "\u4FDD\u5B58\u539F\u6587" });
+    saveRaw.disabled = !conversation.lastInput;
+    saveRaw.addEventListener("click", () => void this.saveRawInput(conversation));
+    const archive = actions.createEl("button", { text: "\u786E\u8BA4\u5F52\u6863", cls: "mod-cta" });
+    archive.disabled = !conversation.latestDraft;
+    archive.addEventListener("click", () => void this.archiveConversation(conversation));
+    const composer = root.createDiv({ cls: "oiwen-mobile-composer" });
+    this.inputEl = composer.createEl("textarea", { attr: { placeholder: "\u6B64\u523B\u6709\u4EC0\u4E48\u60F3\u6CD5\uFF1F" } });
+    this.inputEl.rows = 3;
+    const send = composer.createEl("button", { text: "\u53D1\u9001", cls: "mod-cta" });
+    send.addEventListener("click", () => void this.sendMessage(conversation));
+  }
+  activeConversation() {
+    var _a;
+    return (_a = this.plugin.getConversations().find((item) => item.id === this.activeConversationId)) != null ? _a : null;
+  }
+  async createConversation() {
+    var _a;
+    const conversation = await this.plugin.createConversation();
+    this.activeConversationId = conversation.id;
+    this.render();
+    (_a = this.inputEl) == null ? void 0 : _a.focus();
+  }
+  async sendMessage(conversation) {
+    var _a, _b;
+    const input = (_b = (_a = this.inputEl) == null ? void 0 : _a.value.trim()) != null ? _b : "";
+    if (!input || this.busy) return;
+    this.busy = true;
+    try {
+      const response = await this.plugin.getGateway().respond({
+        input,
+        mode: "light",
+        history: conversationHistory(conversation)
+      });
+      addMessage(conversation, { role: "user", content: input });
+      addMessage(conversation, {
+        role: "assistant",
+        content: response.reflection,
+        keyQuestion: response.keyQuestion,
+        draft: response.draft
+      });
+      conversation.lastInput = input;
+      conversation.latestDraft = response.draft;
+      if (conversation.messages.filter((message) => message.role === "user").length === 1) {
+        conversation.title = input.slice(0, 24);
+      }
+      await this.plugin.saveMobileState();
+      this.render();
+    } catch (error) {
+      new import_obsidian.Notice(error instanceof Error ? error.message : "\u65B0\u601D\u8003\u8BF7\u6C42\u5931\u8D25");
+    } finally {
+      this.busy = false;
+    }
+  }
+  async saveRawInput(conversation) {
+    if (!conversation.lastInput) return;
     await this.run(async () => {
-      const result = await this.workflow.saveRawInput();
+      const result = await this.plugin.getArchive().archiveRawInput(conversation.lastInput);
       new import_obsidian.Notice(`\u5DF2\u4FDD\u5B58\u539F\u6587\uFF1A${result.path}`);
     });
   }
-  async confirmArchive() {
+  async archiveConversation(conversation) {
+    if (!conversation.latestDraft) return;
     await this.run(async () => {
-      const result = await this.workflow.confirmArchive();
+      const result = await this.plugin.getArchive().archiveConfirmedCard(conversation.latestDraft);
       new import_obsidian.Notice(`\u5DF2\u5F52\u6863 Thought Card\uFF1A${result.cardPath}`);
-      this.close();
     });
   }
   async run(action) {
@@ -318,74 +417,64 @@ var ThoughtPoolModal = class extends import_obsidian.Modal {
   }
 };
 
-// src/features/thought-pool/ThoughtPoolWorkflowController.ts
-var ThoughtPoolWorkflowController = class {
-  constructor(gateway, archive) {
-    this.gateway = gateway;
-    this.archive = archive;
-    this.currentInput = "";
-    this.currentDraft = null;
-  }
-  async reflect(request) {
-    const input = request.input.trim();
-    if (!input) throw new Error("\u8BF7\u5148\u8F93\u5165\u4E00\u4E2A\u60F3\u6CD5");
-    const response = await this.gateway.respond({ ...request, input });
-    this.currentInput = input;
-    this.currentDraft = response.draft;
-    return response;
-  }
-  async saveRawInput() {
-    if (!this.currentInput) throw new Error("\u6CA1\u6709\u53EF\u4FDD\u5B58\u7684\u539F\u6587");
-    return this.archive.archiveRawInput(this.currentInput);
-  }
-  async confirmArchive() {
-    if (!this.currentDraft) throw new Error("\u8BF7\u5148\u83B7\u5F97\u5E76\u67E5\u770B Thought Card \u8349\u7A3F\uFF0C\u518D\u786E\u8BA4\u5F52\u6863");
-    return this.archive.archiveConfirmedCard(this.currentDraft);
-  }
-  getDraft() {
-    return this.currentDraft;
-  }
-};
-
 // src/mobile/MobileOiwenPlugin.ts
 var MobileOiwenPlugin = class extends import_obsidian2.Plugin {
   constructor() {
     super(...arguments);
     this.settings = { thoughtPoolGatewayUrl: "", thoughtPoolDeviceToken: "" };
+    this.conversations = [];
   }
   async onload() {
-    this.settings = {
-      ...this.settings,
-      ...await this.loadData()
-    };
+    const saved = await this.loadData();
+    this.settings = { ...this.settings, ...saved };
+    this.conversations = Array.isArray(saved == null ? void 0 : saved.conversations) ? saved.conversations : [];
+    this.registerView(MOBILE_OIWEN_VIEW_TYPE, (leaf) => new MobileOiwenView(leaf, this));
+    this.addRibbonIcon("bot", "\u6253\u5F00 iWen", () => void this.activateWorkspace());
     this.addCommand({
       id: "new-thought",
       name: "\u65B0\u601D\u8003",
-      callback: () => this.openThoughtPool()
+      callback: () => void this.activateWorkspace()
     });
     this.addSettingTab(new MobileThoughtPoolSettingTab(this));
   }
-  async saveMobileSettings() {
-    await this.saveData(this.settings);
+  async onunload() {
+    await this.app.workspace.detachLeavesOfType(MOBILE_OIWEN_VIEW_TYPE);
   }
-  openThoughtPool() {
+  getConversations() {
+    return this.conversations;
+  }
+  async createConversation() {
+    const conversation = createMobileConversation();
+    this.conversations.unshift(conversation);
+    await this.saveMobileState();
+    return conversation;
+  }
+  async saveMobileState() {
+    await this.saveData({ ...this.settings, conversations: this.conversations });
+  }
+  getGateway() {
     const gatewayUrl = this.settings.thoughtPoolGatewayUrl.trim();
-    if (!gatewayUrl) {
-      new import_obsidian2.Notice("\u8BF7\u5148\u5728 Oiwen \u8BBE\u7F6E\u4E2D\u586B\u5199\u65B0\u601D\u8003 Gateway \u5730\u5740\u3002");
-      return;
-    }
     const deviceToken = this.settings.thoughtPoolDeviceToken.trim();
-    if (!deviceToken) {
-      new import_obsidian2.Notice("\u8BF7\u5148\u5728 Oiwen \u8BBE\u7F6E\u4E2D\u586B\u5199\u65B0\u601D\u8003 Device Token\u3002");
-      return;
+    if (!gatewayUrl || !deviceToken) {
+      throw new Error("\u8BF7\u5148\u5728 Oiwen \u8BBE\u7F6E\u4E2D\u586B\u5199 Gateway \u5730\u5740\u548C Device Token\u3002");
     }
-    const gateway = new ThoughtPoolGatewayClient(
+    return new ThoughtPoolGatewayClient(
       gatewayUrl,
       (input, init) => fetch(input, init),
       deviceToken
     );
-    const archive = new ThoughtPoolArchiveService(new VaultFileAdapter(this.app));
-    new ThoughtPoolModal(this.app, new ThoughtPoolWorkflowController(gateway, archive)).open();
+  }
+  getArchive() {
+    return new ThoughtPoolArchiveService(new VaultFileAdapter(this.app));
+  }
+  async activateWorkspace() {
+    let leaf = this.app.workspace.getLeavesOfType(MOBILE_OIWEN_VIEW_TYPE)[0];
+    if (!leaf) {
+      const newLeaf = this.app.workspace.getLeaf("tab");
+      await newLeaf.setViewState({ type: MOBILE_OIWEN_VIEW_TYPE, active: true });
+      leaf = newLeaf;
+    }
+    await this.app.workspace.revealLeaf(leaf);
   }
 };
 var MobileThoughtPoolSettingTab = class extends import_obsidian2.PluginSettingTab {
@@ -398,13 +487,13 @@ var MobileThoughtPoolSettingTab = class extends import_obsidian2.PluginSettingTa
     new import_obsidian2.Setting(this.containerEl).setName("\u65B0\u601D\u8003 Gateway \u5730\u5740").setDesc("\u4EC5\u586B\u5199 HTTPS Gateway \u5730\u5740\uFF1BDeepSeek API Key \u59CB\u7EC8\u53EA\u4FDD\u5B58\u5728 Gateway\u3002").addText((text) => {
       text.setPlaceholder("https://gateway.example").setValue(this.plugin.settings.thoughtPoolGatewayUrl).onChange(async (value) => {
         this.plugin.settings.thoughtPoolGatewayUrl = value.trim();
-        await this.plugin.saveMobileSettings();
+        await this.plugin.saveMobileState();
       });
     });
     new import_obsidian2.Setting(this.containerEl).setName("\u65B0\u601D\u8003 Device Token").setDesc("\u4E0E Cloudflare Worker \u7684 OIWEN_DEVICE_TOKEN \u4E00\u81F4\uFF1B\u4EC5\u7528\u4E8E\u6B64\u8BBE\u5907\u8BBF\u95EE Gateway\u3002").addText((text) => {
       text.setValue(this.plugin.settings.thoughtPoolDeviceToken).onChange(async (value) => {
         this.plugin.settings.thoughtPoolDeviceToken = value.trim();
-        await this.plugin.saveMobileSettings();
+        await this.plugin.saveMobileState();
       });
       text.inputEl.type = "password";
     });

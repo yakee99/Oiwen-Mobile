@@ -4647,6 +4647,99 @@ code .claudian-file-link:hover {
 
 
 /* ============================================
+   features/mobile-workspace.css
+   ============================================ */
+.oiwen-mobile-workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px;
+  gap: 12px;
+}
+
+.oiwen-mobile-header,
+.oiwen-mobile-actions,
+.oiwen-mobile-composer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.oiwen-mobile-brand {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.oiwen-mobile-conversation-selector {
+  min-width: 0;
+  flex: 1;
+}
+
+.oiwen-mobile-icon-button {
+  width: 36px;
+  height: 36px;
+  font-size: 24px;
+}
+
+.oiwen-mobile-messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.oiwen-mobile-message {
+  max-width: 88%;
+  border-radius: 14px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+
+.oiwen-mobile-message-user {
+  align-self: flex-end;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.oiwen-mobile-message-assistant {
+  align-self: flex-start;
+  background: var(--background-secondary);
+}
+
+.oiwen-mobile-key-question {
+  margin-top: 10px;
+  font-weight: 600;
+}
+
+.oiwen-mobile-draft {
+  margin-top: 10px;
+}
+
+.oiwen-mobile-draft pre {
+  max-height: 180px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.oiwen-mobile-composer {
+  align-items: stretch;
+}
+
+.oiwen-mobile-composer textarea {
+  min-height: 64px;
+  flex: 1;
+  resize: none;
+}
+
+.oiwen-mobile-empty-state {
+  margin: auto 0;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+
+/* ============================================
    modals/instruction.css
    ============================================ */
 /* Instruction Mode */
