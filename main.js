@@ -195,15 +195,19 @@ function toSlug(title) {
 
 // src/features/thought-pool/ThoughtPoolGatewayClient.ts
 var ThoughtPoolGatewayClient = class {
-  constructor(baseUrl, fetcher) {
+  constructor(baseUrl, fetcher, deviceToken = "") {
     this.baseUrl = baseUrl;
     this.fetcher = fetcher;
+    this.deviceToken = deviceToken;
   }
   async respond(request) {
     var _a;
     const response = await this.fetcher(`${this.baseUrl.replace(/\/$/, "")}/v1/mobile/thought-pool/respond`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        ...this.deviceToken ? { "X-Oiwen-Device-Token": this.deviceToken } : {}
+      },
       body: JSON.stringify({
         input: request.input,
         mode: request.mode,
@@ -347,7 +351,7 @@ var ThoughtPoolWorkflowController = class {
 var MobileOiwenPlugin = class extends import_obsidian2.Plugin {
   constructor() {
     super(...arguments);
-    this.settings = { thoughtPoolGatewayUrl: "" };
+    this.settings = { thoughtPoolGatewayUrl: "", thoughtPoolDeviceToken: "" };
   }
   async onload() {
     this.settings = {
@@ -370,7 +374,16 @@ var MobileOiwenPlugin = class extends import_obsidian2.Plugin {
       new import_obsidian2.Notice("\u8BF7\u5148\u5728 Oiwen \u8BBE\u7F6E\u4E2D\u586B\u5199\u65B0\u601D\u8003 Gateway \u5730\u5740\u3002");
       return;
     }
-    const gateway = new ThoughtPoolGatewayClient(gatewayUrl, (input, init) => fetch(input, init));
+    const deviceToken = this.settings.thoughtPoolDeviceToken.trim();
+    if (!deviceToken) {
+      new import_obsidian2.Notice("\u8BF7\u5148\u5728 Oiwen \u8BBE\u7F6E\u4E2D\u586B\u5199\u65B0\u601D\u8003 Device Token\u3002");
+      return;
+    }
+    const gateway = new ThoughtPoolGatewayClient(
+      gatewayUrl,
+      (input, init) => fetch(input, init),
+      deviceToken
+    );
     const archive = new ThoughtPoolArchiveService(new VaultFileAdapter(this.app));
     new ThoughtPoolModal(this.app, new ThoughtPoolWorkflowController(gateway, archive)).open();
   }
@@ -387,6 +400,13 @@ var MobileThoughtPoolSettingTab = class extends import_obsidian2.PluginSettingTa
         this.plugin.settings.thoughtPoolGatewayUrl = value.trim();
         await this.plugin.saveMobileSettings();
       });
+    });
+    new import_obsidian2.Setting(this.containerEl).setName("\u65B0\u601D\u8003 Device Token").setDesc("\u4E0E Cloudflare Worker \u7684 OIWEN_DEVICE_TOKEN \u4E00\u81F4\uFF1B\u4EC5\u7528\u4E8E\u6B64\u8BBE\u5907\u8BBF\u95EE Gateway\u3002").addText((text) => {
+      text.setValue(this.plugin.settings.thoughtPoolDeviceToken).onChange(async (value) => {
+        this.plugin.settings.thoughtPoolDeviceToken = value.trim();
+        await this.plugin.saveMobileSettings();
+      });
+      text.inputEl.type = "password";
     });
   }
 };
