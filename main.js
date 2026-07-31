@@ -246,6 +246,46 @@ function isStatus(value) {
   return value === "seed" || value === "incubating" || value === "validating" || value === "strategic-candidate" || value === "routed" || value === "dormant";
 }
 
+// src/features/thought-pool/ThoughtPoolContextRetriever.ts
+var DEFAULT_ROOT2 = "01Work\u5DE5\u4F5C/_Idea";
+var MAX_CONTEXT_CARDS = 3;
+var MAX_EXCERPT_LENGTH = 1200;
+var ThoughtPoolContextRetriever = class {
+  constructor(vault, root = DEFAULT_ROOT2) {
+    this.vault = vault;
+    this.root = root;
+  }
+  async findRelevant(input) {
+    const indexPath = `${this.root}/index.md`;
+    if (!await this.vault.exists(indexPath)) return [];
+    const terms = searchTerms(input);
+    if (terms.length === 0) return [];
+    const index = await this.vault.read(indexPath);
+    const candidates = extractIndexedPaths(index).filter((path) => path.startsWith(`${this.root}/`)).filter((path) => score(path, terms) > 0).sort((left, right) => score(right, terms) - score(left, terms)).slice(0, MAX_CONTEXT_CARDS);
+    const contexts = [];
+    for (const path of candidates) {
+      if (!await this.vault.exists(path)) continue;
+      const content = await this.vault.read(path);
+      contexts.push({ path, excerpt: content.slice(0, MAX_EXCERPT_LENGTH) });
+    }
+    return contexts;
+  }
+};
+function extractIndexedPaths(index) {
+  return Array.from(index.matchAll(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g)).map((match) => match[1].trim()).filter((path, index2, paths) => path && paths.indexOf(path) === index2);
+}
+function searchTerms(input) {
+  var _a, _b;
+  const latinTerms = (_a = input.toLowerCase().match(/[a-z0-9]{2,}/g)) != null ? _a : [];
+  const chinese = ((_b = input.match(/[\u4e00-\u9fff]/g)) != null ? _b : []).join("");
+  const chinesePairs = Array.from({ length: Math.max(0, chinese.length - 1) }, (_, index) => chinese.slice(index, index + 2));
+  return Array.from(/* @__PURE__ */ new Set([...latinTerms, ...chinesePairs])).slice(0, 12);
+}
+function score(path, terms) {
+  const value = path.toLowerCase();
+  return terms.reduce((total, term) => total + (value.includes(term) ? 1 : 0), 0);
+}
+
 // src/mobile/MobileConversationStore.ts
 function createMobileConversation(now = Date.now()) {
   return {
@@ -384,7 +424,8 @@ var MobileOiwenView = class extends import_obsidian.ItemView {
       const response = await this.plugin.getGateway().respond({
         input,
         mode: this.mode,
-        history: conversationHistory(conversation)
+        history: conversationHistory(conversation),
+        noteContext: await this.plugin.getRelatedThoughtContext(input)
       });
       addMessage(conversation, { role: "user", content: input });
       addMessage(conversation, {
@@ -483,6 +524,9 @@ var MobileOiwenPlugin = class extends import_obsidian2.Plugin {
   }
   getArchive() {
     return new ThoughtPoolArchiveService(new VaultFileAdapter(this.app));
+  }
+  async getRelatedThoughtContext(input) {
+    return new ThoughtPoolContextRetriever(new VaultFileAdapter(this.app)).findRelevant(input);
   }
   async activateWorkspace() {
     let leaf = this.app.workspace.getLeavesOfType(MOBILE_OIWEN_VIEW_TYPE)[0];
